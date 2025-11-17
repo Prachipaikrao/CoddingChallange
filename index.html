@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Code Practice Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fce7de; /* A light skin/peach tone */
+            background-image: linear-gradient(to bottom, #fce7de, #fae0d3); /* Soft gradient for mobile */
+            overflow-x: hidden; /* Prevent horizontal scroll on some images */
+        }
+
+        /* Background image for larger screens */
+        @media (min-width: 768px) {
+            body {
+                background-image: url('https://images.unsplash.com/photo-1605379399642-870262d3d051?q=80&w=2070&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D'); /* Unsplash: code, laptop, tech */
+                background-size: cover;
+                background-position: center;
+                background-attachment: fixed; /* Parallax effect */
+                background-repeat: no-repeat;
+            }
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #d1b490; /* Maroonish-brown for scrollbar */
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background-color: #f7ede5; /* Lighter background for scrollbar track */
+        }
+        #code-editor {
+            font-family: monospace;
+            line-height: 1.5;
+            tab-size: 4;
+            height: 300px;
+            min-height: 300px;
+            resize: vertical;
+            background-color: #2a2a2a; /* Dark background for editor */
+            color: #d4edda; /* Light green code color */
+        }
+        
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary': '#a0522d', /* Sienna / light maroon */
+                        'secondary': '#5cb85c', /* A pleasant green for success */
+                        'dark-bg': '#7a3e2a', /* Darker maroon for sidebar */
+                        'light-skin': '#fce7de', /* General light skin tone */
+                        'accent-orange': '#ff7f50', /* Coral for highlights */
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <script>
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? initialAuthToken : null;
+    </script>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, query, where, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        let app, db, auth;
+        try {
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            setLogLevel('Debug');
+            
+            window.db = db;
+            window.auth = auth;
+
+            if (initialAuthToken) {
+                signInWithCustomToken(auth, initialAuthToken).catch(error => {
+                    console.error("Firebase custom sign-in failed:", error);
+                    signInAnonymously(auth).catch(e => console.error("Anonymous sign-in failed:", e));
+                });
+            } else {
+                signInAnonymously(auth).catch(e => console.error("Anonymous sign-in failed:", e));
+            }
+
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    console.log("User authenticated. UID:", user.uid);
+                    window.userId = user.uid;
+                    document.getElementById('user-id-display').innerHTML = `<img src="https://api.iconify.design/heroicons-solid/user-circle.svg?color=%23fce7de" class="inline-block h-5 w-5 mr-1" alt="User Icon"> User ID: ${user.uid.substring(0, 6)}...`;
+                    window.startProgressListener(); 
+                } else {
+                    console.log("User signed out or failed to authenticate.");
+                    document.getElementById('user-id-display').innerHTML = `<img src="https://api.iconify.design/heroicons-solid/user-circle.svg?color=%23fce7de" class="inline-block h-5 w-5 mr-1" alt="User Icon"> Not Logged In`;
+                    window.userId = null;
+                }
+            });
+
+        } catch (error) {
+            console.error("Firebase initialization failed:", error);
+        }
+    </script>
+
+    <header class="bg-primary text-white shadow-lg p-4 sticky top-0 z-10 flex justify-between items-center">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight">Code Dojo 🥋</h1>
+            <p class="text-sm opacity-80">Sharpen your programming skills one challenge at a time.</p>
+        </div>
+        <div id="user-id-display" class="text-xs bg-dark-bg p-2 rounded-lg opacity-90 font-mono flex items-center">
+            <img src="https://api.iconify.design/heroicons-solid/user-circle.svg?color=%23fce7de" class="inline-block h-5 w-5 mr-1" alt="User Icon"> Authenticating...
+        </div>
+    </header>
+
+    <main class="flex flex-1 flex-col md:flex-row overflow-hidden md:bg-black md:bg-opacity-50"> 
+
+        <aside id="problem-list-sidebar" class="bg-dark-bg text-white w-full md:w-72 lg:w-80 flex-shrink-0 p-4 custom-scrollbar overflow-y-auto border-r border-accent-orange md:bg-opacity-80">
+            <h2 class="text-lg font-semibold mb-4 border-b border-accent-orange pb-2">Coding Challenges</h2>
+            <div id="problem-list" class="space-y-2">
+                <p class="text-light-skin text-sm">Loading problems...</p>
+            </div>
+        </aside>
+
+        <section class="flex-1 p-6 md:p-8 overflow-y-auto custom-scrollbar">
+            
+            <div id="problem-content" class="bg-light-skin rounded-xl shadow-xl p-6 mb-8 md:bg-opacity-95">
+                <h2 id="problem-title" class="text-3xl font-bold text-primary mb-3">Welcome to the Code Dojo!</h2>
+                <p id="problem-description" class="text-dark-bg leading-relaxed">
+                    Select a challenge from the left sidebar to begin. Your goal is to write a JavaScript function that solves the given problem. When you're ready, click the "Run Tests" button to check your solution. Good luck!
+                </p>
+                <div id="problem-function-signature" class="mt-4 p-3 bg-accent-orange/20 border border-accent-orange rounded-lg text-sm font-mono hidden text-primary">
+                    <span class="font-semibold text-dark-bg">Function Signature:</span> <code class="text-primary"></code>
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <label for="code-editor" class="block text-xl font-semibold text-light-skin">Your Solution:</label>
+                <textarea 
+                    id="code-editor" 
+                    class="w-full p-4 border-2 border-primary rounded-lg focus:border-accent-orange focus:ring focus:ring-accent-orange focus:ring-opacity-50 transition duration-150 shadow-md text-sm" 
+                    placeholder="Write your JavaScript function here..." 
+                    spellcheck="false"
+                >
+</textarea>
+                
+                <button 
+                    id="run-tests-btn" 
+                    onclick="runTests()" 
+                    disabled 
+                    class="w-full md:w-auto px-6 py-3 bg-secondary text-white font-bold rounded-lg shadow-lg hover:bg-emerald-600 transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.01]"
+                >
+                    Run Tests
+                </button>
+
+                <div id="test-results" class="mt-6 p-4 bg-light-skin border border-primary rounded-xl shadow-inner hidden md:bg-opacity-95">
+                    <h3 class="text-xl font-semibold mb-2 text-primary">Test Results:</h3>
+                    <div id="results-content" class="text-sm font-mono whitespace-pre-wrap text-dark-bg"></div>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <script>
+        let solvedStatus = {};
+        
+        const problems = [
+            {
+                id: 1,
+                title: "Sum of Two Numbers",
+                functionName: "sum",
+                description: "Write a function `sum(a, b)` that takes two numbers, `a` and `b`, and returns their sum. This is a warm-up exercise.",
+                boilerplate: "function sum(a, b) {\n  \n  \n}", 
+                testCases: [
+                    { input: [5, 3], expected: 8 },
+                    { input: [10, -5], expected: 5 },
+                    { input: [0, 0], expected: 0 }
+                ],
+            },
+            {
+                id: 2,
+                title: "Reverse a String",
+                functionName: "reverseString",
+                description: "Write a function `reverseString(str)` that takes a string `str` and returns a new string with the characters reversed.",
+                boilerplate: "function reverseString(str) {\n  \n  \n}",
+                testCases: [
+                    { input: ["hello"], expected: "olleh" },
+                    { input: ["project"], expected: "tcejorp" }
+                ],
+            },
+            {
+                id: 3,
+                title: "Find the Maximum",
+                functionName: "findMax",
+                description: "Write a function `findMax(arr)` that takes an array of numbers `arr` and returns the largest number in the array. Assume the array is not empty.",
+                boilerplate: "function findMax(arr) {\n  \n  \n}",
+                testCases: [
+                    { input: [[1, 5, 2, 8, 3]], expected: 8 },
+                    { input: [[-10, -5, -1]], expected: -1 }
+                ],
+            },
+            {
+                id: 4,
+                title: "Is Palindrome?",
+                functionName: "isPalindrome",
+                description: "Write a function `isPalindrome(word)` that returns `true` if the word reads the same forwards and backwards (a palindrome), ignoring case, and `false` otherwise.",
+                boilerplate: "function isPalindrome(word) {\n  \n  \n}",
+                testCases: [
+                    { input: ["racecar"], expected: true },
+                    { input: ["hello"], expected: false },
+                    { input: ["Madam"], expected: true }
+                ],
+            },
+            {
+                id: 5,
+                title: "Factorial Calculation",
+                functionName: "calculateFactorial",
+                description: "Write a function `calculateFactorial(n)` that takes a non-negative integer `n` and returns its factorial (n!). Remember that 0! is 1.",
+                boilerplate: "function calculateFactorial(n) {\n  \n  if (n === 0) return 1;\n  let result = 1;\n  for (let i = 1; i <= n; i++) {\n    result *= i;\n  }\n  return result;\n}",
+                testCases: [
+                    { input: [0], expected: 1 },
+                    { input: [5], expected: 120 },
+                    { input: [4], expected: 24 }
+                ],
+            }
+        ];
+
+        let currentProblem = null;
+        
+        const problemListElement = document.getElementById('problem-list');
+        const problemTitleElement = document.getElementById('problem-title');
+        const problemDescriptionElement = document.getElementById('problem-description');
+        const problemSignatureElement = document.getElementById('problem-function-signature');
+        const problemSignatureCode = problemSignatureElement.querySelector('code');
+        const codeEditor = document.getElementById('code-editor');
+        const runTestsBtn = document.getElementById('run-tests-btn');
+        const testResults = document.getElementById('test-results');
+        const resultsContent = document.getElementById('results-content');
+
+        
+        function getProgressDocPath() {
+            if (!window.db || !window.userId) {
+                console.warn("Database or User ID not ready.");
+                return null;
+            }
+            return doc(window.db, 'artifacts', appId, 'users', window.userId, 'solved_data', 'progress');
+        }
+
+        
+        window.startProgressListener = function() {
+            const progressDocRef = getProgressDocPath();
+            if (!progressDocRef) {
+                console.log("Waiting for user authentication to start progress listener.");
+                return;
+            }
+
+            console.log("Starting progress listener...");
+
+            onSnapshot(progressDocRef, (docSnapshot) => {
+                if (docSnapshot.exists()) {
+                    
+                    solvedStatus = docSnapshot.data().solvedProblems || {};
+                    console.log("Progress updated from Firestore:", solvedStatus);
+                } else {
+                    
+                    solvedStatus = {};
+                    console.log("No existing progress found. Starting new.");
+                }
+                
+                loadProblemList();
+            }, (error) => {
+                console.error("Error reading progress from Firestore:", error);
+            });
+        };
+
+        
+        async function saveSolvedStatus(problemId) {
+            const progressDocRef = getProgressDocPath();
+            if (!progressDocRef) {
+                console.error("Cannot save: User or Database not ready.");
+                return;
+            }
+
+            
+            solvedStatus[problemId] = true;
+            
+            try {
+                
+                await setDoc(progressDocRef, { solvedProblems: solvedStatus }, { merge: true });
+                console.log(`Problem ${problemId} solved status saved successfully.`);
+            } catch (e) {
+                console.error("Error saving solved status:", e);
+            }
+        }
+        
+        
+        function loadProblemList() {
+            problemListElement.innerHTML = ''; 
+            problems.forEach((problem, index) => {
+                const isSolved = solvedStatus[problem.id] === true;
+                const solvedIcon = isSolved ? ' ✅ ' : ' ';
+                
+                const button = document.createElement('button');
+                button.className = 'w-full text-left p-3 rounded-lg hover:bg-accent-orange hover:bg-opacity-20 transition duration-150 focus:outline-none focus:ring-2 focus:ring-accent-orange flex justify-between items-center text-light-skin';
+                
+                if (currentProblem && currentProblem.id === problem.id) {
+                     button.classList.add('bg-accent-orange', 'bg-opacity-30', 'ring-2', 'ring-accent-orange');
+                }
+
+                button.innerHTML = `<span>${problem.id}. ${problem.title}</span> <span class="text-secondary font-bold">${solvedIcon}</span>`;
+                button.onclick = () => showProblem(index);
+                problemListElement.appendChild(button);
+            });
+        }
+
+        
+        function showProblem(index) {
+            const problem = problems[index];
+            currentProblem = problem;
+
+            
+            problemTitleElement.textContent = problem.title;
+            problemDescriptionElement.textContent = problem.description;
+            
+            
+            problemSignatureCode.textContent = `function ${problem.functionName}(...)`;
+            problemSignatureElement.classList.remove('hidden');
+
+            
+            codeEditor.value = problem.boilerplate;
+
+            
+            runTestsBtn.disabled = false;
+            runTestsBtn.textContent = "Run Tests";
+            testResults.classList.add('hidden');
+            
+            
+            document.querySelectorAll('#problem-list button').forEach((btn, i) => {
+                btn.classList.remove('bg-accent-orange', 'bg-opacity-30', 'ring-2', 'ring-accent-orange');
+                if (i === index) {
+                    btn.classList.add('bg-accent-orange', 'bg-opacity-30', 'ring-2', 'ring-accent-orange');
+                }
+            });
+
+            
+            if (window.innerWidth < 768) {
+                document.getElementById('problem-content').scrollIntoView({ behavior: 'smooth' });
+            }
+        }
+
+        
+        function runTests() {
+            if (!currentProblem) {
+                resultsContent.textContent = "Error: No problem selected.";
+                testResults.classList.remove('hidden');
+                return;
+            }
+
+            const code = codeEditor.value;
+            let resultsHtml = '';
+            let allPassed = true;
+
+            runTestsBtn.textContent = "Testing...";
+            runTestsBtn.disabled = true;
+
+            
+            setTimeout(() => {
+                try {
+                    
+                    eval(code); 
+
+                    currentProblem.testCases.forEach((test, index) => {
+                        let result;
+                        let passed = false;
+                        
+                        try {
+                            const userFunction = window[currentProblem.functionName]; 
+
+                            if (typeof userFunction !== 'function') {
+                                throw new Error(`Function '${currentProblem.functionName}' not found in your code.`);
+                            }
+
+                            
+                            result = userFunction.apply(null, test.input);
+
+                            
+                            const actualOutput = JSON.stringify(result);
+                            const expectedOutput = JSON.stringify(test.expected);
+                            
+                            if (actualOutput === expectedOutput) {
+                                passed = true;
+                            }
+                        } catch (e) {
+                            result = `ERROR: ${e.message}`;
+                            passed = false;
+                        }
+
+                        if (!passed) {
+                            allPassed = false;
+                        }
+
+                        
+                        const statusClass = passed ? 'text-secondary' : 'text-red-500';
+                        const statusIcon = passed ? '✅' : '❌';
+
+                        resultsHtml += `<span class="${statusClass} font-bold">${statusIcon} Test Case ${index + 1}: </span>\n`;
+                        resultsHtml += `  Input: [${test.input.map(i => JSON.stringify(i)).join(', ')}]\n`;
+                        resultsHtml += `  Expected: ${JSON.stringify(test.expected)}\n`;
+                        resultsHtml += `  Actual: ${JSON.stringify(result)}\n\n`;
+                    });
+
+                } catch (e) {
+                    resultsHtml = `<span class="text-red-600 font-bold">Execution Error:</span>\n${e.message}\n\nCheck your function syntax.`;
+                    allPassed = false;
+                }
+                
+                
+                if (allPassed) {
+                    saveSolvedStatus(currentProblem.id);
+                }
+
+                
+                const finalMessage = allPassed 
+                    ? `<div class="p-2 bg-secondary/20 text-secondary border border-secondary rounded-lg font-bold">🎉 ALL TESTS PASSED! Great job!</div>\n\n`
+                    : `<div class="p-2 bg-red-500/20 text-red-600 border border-red-500 rounded-lg font-bold">⚠️ Some tests failed. Keep trying!</div>\n\n`;
+                
+                resultsContent.innerHTML = finalMessage + resultsHtml;
+                testResults.classList.remove('hidden');
+                runTestsBtn.textContent = "Run Tests";
+                runTestsBtn.disabled = false;
+            }, 500);
+        }
+
+        
+        window.onload = function() {
+             
+             loadProblemList(); 
+             
+        };
+
+    </script>
+</body>
+</html>
